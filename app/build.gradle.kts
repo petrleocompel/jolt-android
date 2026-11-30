@@ -14,8 +14,11 @@ if (file("google-services.json").exists()) {
     apply(plugin = libs.plugins.google.services.get().pluginId)
 }
 
-/** A build setting from `-P`, `ORG_GRADLE_PROJECT_<name>` or gradle.properties. */
-fun setting(name: String, default: String = ""): String = providers.gradleProperty(name).getOrElse(default)
+/**
+ * A build setting from `-P`, `ORG_GRADLE_PROJECT_<name>` or gradle.properties.
+ * A blank value counts as unset: CI maps an undefined variable to "".
+ */
+fun setting(name: String, default: String = ""): String = providers.gradleProperty(name).orNull?.takeIf { it.isNotBlank() } ?: default
 
 fun String.quoted(): String = "\"" + replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
@@ -35,7 +38,9 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         buildConfigField("String", "JOLT_DEFAULT_SERVER_URL", setting("JOLT_DEFAULT_SERVER_URL", "https://jolt.example.com/api/v1").quoted())
-        buildConfigField("String", "RELAY_ALLOWED_HOSTS", setting("JOLT_RELAY_ALLOWED_HOSTS").quoted())
+        // The public Jolt relay, which jolt-server uses by default. A build
+        // can replace the list; self-hosted relays need to be added here.
+        buildConfigField("String", "RELAY_ALLOWED_HOSTS", setting("JOLT_RELAY_ALLOWED_HOSTS", "relay.joltremote.eu").quoted())
         // Firebase can also be initialised from these when google-services.json
         // is absent, so a CI job can inject them as plain variables.
         buildConfigField("String", "FIREBASE_PROJECT_ID", setting("JOLT_FIREBASE_PROJECT_ID").quoted())

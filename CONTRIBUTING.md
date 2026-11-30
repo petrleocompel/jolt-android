@@ -33,7 +33,8 @@ See [Build from source](README.md#build-from-source). In short:
   against, and update the iOS repository's `docs/RE-FINDINGS.md` too.
 - Don't commit Pavlok's assets, strings or decompiled code; write fresh
   implementations from documented behaviour.
-- Never commit `google-services.json`, keystores, server or relay hosts.
+- Never commit `google-services.json`, keystores, or private server or relay
+  hosts. The public relay `relay.joltremote.eu` is the default allow-list.
 
 ## License
 

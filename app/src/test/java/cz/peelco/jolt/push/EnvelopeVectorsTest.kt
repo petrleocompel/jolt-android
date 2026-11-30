@@ -1,6 +1,7 @@
 package cz.peelco.jolt.push
 
 import com.google.common.truth.Truth.assertThat
+import cz.peelco.jolt.BuildConfig
 import cz.peelco.jolt.domain.model.IncomingPush
 import cz.peelco.jolt.domain.model.StimulusKind
 import kotlinx.serialization.json.Json
@@ -236,5 +237,13 @@ class RelayAllowListTest {
         val list = RelayAllowList.parse("")
         assertThat(list.isEmpty).isTrue()
         assertThat(list.allows("https://relay.example/")).isFalse()
+    }
+
+    @Test
+    fun thisBuildTrustsThePublicRelay() {
+        // jolt-server uses relay.joltremote.eu unless told otherwise, so
+        // official builds and builds from source must accept it.
+        val list = RelayAllowList.parse(BuildConfig.RELAY_ALLOWED_HOSTS)
+        assertThat(list.allows("https://relay.joltremote.eu/")).isTrue()
     }
 }

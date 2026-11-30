@@ -18,4 +18,4 @@ jolt-server's `openapi/jolt-v1.yaml`; push relay behaviour is jolt-relay's
 - Gradle Kotlin DSL with the version catalog in `gradle/libs.versions.toml`. Pin exact versions.
 - The Gradle daemon runs on JDK 21 (`gradle/gradle-daemon-jvm.properties`), whatever JDK launches the wrapper.
 - Keep the layers apart: `domain` has no Android imports, `features` never touches `BluetoothGatt`, and only `push` knows about Firebase.
-- Never commit credentials, server or relay hosts, `google-services.json` or signing material. They come from Gradle properties and CI variables (see `README.md`).
+- Never commit credentials, private server or relay hosts, `google-services.json` or signing material. They come from Gradle properties and CI variables (see `README.md`). The public relay `relay.joltremote.eu` is the one host the tree names, as the default relay allow-list.

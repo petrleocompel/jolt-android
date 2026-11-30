@@ -11,8 +11,8 @@ Sources of truth:
 - iOS behaviour: the `jolt-ios` repository (`main`), read-only from here.
 - Server API: jolt-server `openapi/jolt-v1.yaml`.
 - Push relay: jolt-relay `spec/protocol-v1.md`, including its section 9
-  clarifications C1–C20 (commit `eb16aae`), and `spec/vectors/`. These are
-  normative. Copies of the vectors live in `app/src/test/resources/vectors/`.
+  clarifications C1–C25 (C23–C25 in commits `42fcb7a` and `c0750d0`), and
+  `spec/vectors/`. These are normative. Copies of the vectors live in `app/src/test/resources/vectors/`.
 
 ## 1. Parity matrix
 
@@ -100,7 +100,7 @@ in the notes. **OPEN** means not at parity yet.
 |---|---|---|---|
 | Push transport | APNs direct (`JoltAppDelegate`) and relay (in progress on `feature/push-relay`) | FCM through jolt-relay only | Adapted. jolt-server has no FCM sender; Android always uses the relay. |
 | `GET push/config` | relay branch | `HttpSocialBackend.pushConfig`, `push/PushRegistrar.kt` | Done. `apns` or `none` → the app says the server does not support push for Android; an unknown transport is an error that keeps the current registration (C18). |
-| Relay host allow-list | relay branch | `BuildConfig.RELAY_ALLOWED_HOSTS` | Done. Empty by default. The relay URL is normalised to one trailing slash and may carry a path prefix (C1). |
+| Relay host allow-list | `TrustedRelayHosts` (`JOLT_TRUSTED_RELAY_HOSTS`) | `BuildConfig.RELAY_ALLOWED_HOSTS` (`JOLT_RELAY_ALLOWED_HOSTS`) | Done. `relay.joltremote.eu`, the public relay, by default, as on iOS; a build can replace the list. The relay URL is normalised to one trailing slash and may carry a path prefix (C1). A relay off the list is reported and the working registration stays (C25). |
 | Device registration (`/v1/devices`, `/v1/devices/unregister`) | relay branch (App Attest) | `push/RelayClient.kt` | Adapted. No attestation and no challenge on Android, so installs from GitHub or other stores register like Play installs (C22); iOS keeps App Attest. Unregistering is `POST /v1/devices/unregister` (C5). |
 | `payloadKey` per (device, server), keystore-encrypted | relay branch (keychain) | `push/PayloadKeyStore.kt` | Done. A fresh key per relay token; the previous one opens pushes for 24 hours (C8). |
 | Server registration (`POST/DELETE devices/push-token`, relay shape) | `HTTPSocialBackend.registerPushToken` | `push/PushRegistrar.kt` | Done. A replaced registration is removed on the server and the relay (C7); `410 relay_token_revoked` triggers a fresh relay registration (C6). A given-up relay token stays pending until the relay confirms its revocation with a 2xx (C24). |

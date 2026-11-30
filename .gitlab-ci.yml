@@ -20,7 +20,8 @@
 #   GOOGLE_SERVICES_JSON      Firebase config (file or plain variable); without
 #                             it the app builds and reports push as unavailable
 #   JOLT_DEFAULT_SERVER_URL   server a fresh install points at
-#   JOLT_RELAY_ALLOWED_HOSTS  comma-separated push relay hosts
+#   JOLT_RELAY_ALLOWED_HOSTS  comma-separated push relay hosts; unset, the
+#                             build trusts the public relay.joltremote.eu
 #   PLAY_PUBLISHING           set to "enabled" once the app exists in Play
 #                             Console and its first AAB was uploaded by hand
 

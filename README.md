@@ -72,7 +72,7 @@ command line, an `ORG_GRADLE_PROJECT_<name>` environment variable, or your
 | Property | Default | Purpose |
 |---|---|---|
 | `JOLT_DEFAULT_SERVER_URL` | `https://jolt.example.com/api/v1` | Server a fresh install points at. Users can change it in **Settings → Server**. |
-| `JOLT_RELAY_ALLOWED_HOSTS` | empty | Comma-separated push relay hosts the app may register with. A server can only send pushes through a relay on this list. |
+| `JOLT_RELAY_ALLOWED_HOSTS` | `relay.joltremote.eu` | Comma-separated push relay hosts the app may register with. A server can only send pushes through a relay on this list. The default is the public Jolt relay, which Jolt Server uses unless told otherwise; set the property to replace the list, for example to trust your own relay. |
 | `JOLT_FIREBASE_PROJECT_ID`, `JOLT_FIREBASE_APPLICATION_ID`, `JOLT_FIREBASE_API_KEY`, `JOLT_FIREBASE_SENDER_ID` | empty | Firebase options, used when `app/google-services.json` is absent. |
 
 ### Push notifications
@@ -80,7 +80,12 @@ command line, an `ORG_GRADLE_PROJECT_<name>` environment variable, or your
 Android pushes always go through the Jolt push relay: the server encrypts each
 poke for this phone, the relay forwards it as an FCM data message, and the app
 decrypts it, shows the notification and fires the stimulus. The server never
-sees the FCM token and the relay never sees the poke.
+sees the FCM token and the relay never sees the poke. The app only registers
+with relays on its built-in list, `JOLT_RELAY_ALLOWED_HOSTS`, which by default
+holds the public Jolt relay, `relay.joltremote.eu`
+([source](https://github.com/petrleocompel/jolt-relay)). If a server names a
+relay that isn't on the list, the app says so and keeps whatever registration
+it already has.
 
 That needs Firebase. Either drop the Firebase project's `google-services.json`
 into `app/` (it is git-ignored; the Google Services plugin is only applied when
