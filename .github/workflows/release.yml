@@ -62,7 +62,8 @@ jobs:
           export VERSION_CODE VERSION_NAME
           if [ -z "$ORG_GRADLE_PROJECT_JOLT_DEFAULT_SERVER_URL" ]; then unset ORG_GRADLE_PROJECT_JOLT_DEFAULT_SERVER_URL; fi
           ./gradlew assembleRelease
-          badging="$("$ANDROID_HOME/build-tools/37.0.0/aapt2" dump badging app/build/outputs/apk/release/app-release.apk | head -1)"
+          "$ANDROID_HOME/build-tools/37.0.0/aapt2" dump badging app/build/outputs/apk/release/app-release.apk > "$RUNNER_TEMP/badging.txt"
+          badging="$(sed -n 1p "$RUNNER_TEMP/badging.txt")"
           echo "$badging"
           if ! echo "$badging" | grep -q "versionCode='$VERSION_CODE' versionName='$VERSION_NAME'"; then
             echo "::error::The APK isn't version $VERSION_NAME ($VERSION_CODE)."
