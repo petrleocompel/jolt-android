@@ -1,0 +1,1 @@
+First Android release: Bluetooth control of Pavlok 2 and 3, device and phone alarms with wake-up challenges, friends and pokes through a Jolt Server, and end-to-end encrypted push through the public Jolt relay.
