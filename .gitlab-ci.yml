@@ -3,9 +3,14 @@
 #   test ──► build ──► internal ──► promote
 #
 #   merge request  lint + unit tests + debug APK
-#   main           + signed AAB and APK, uploaded to the Play internal track
-#   tag v*.*.*     + signed AAB and APK; promoting internal → production is a
-#                  manual button
+#   main           + signed AAB and APK, kept as artifacts
+#   tag v*.*.*     + signed AAB and APK, uploaded to the Play internal track;
+#                  promoting internal → production is a manual button
+#
+# Only tags upload to Play: the version code is the commit count, so a tag
+# shares it with the main pipeline of the same commit, and Play takes each
+# version code once. Uploading from tags alone also puts the release's own
+# version name on Play rather than main's 1.0.<count>.
 #
 # Secrets are CI/CD variables, never the tree. The signing and Play ones are
 # the group variables the other apps here already use:
@@ -201,7 +206,6 @@ play-internal:
   rules:
     - if: $PLAY_PUBLISHING != "enabled"
       when: never
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
     - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/
 
 play-metadata:

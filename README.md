@@ -128,8 +128,8 @@ set, and take their version from `VERSION_CODE` / `VERSION_NAME`. The store
 listing lives in `fastlane/metadata/android/<locale>/`, the layout Google Play,
 F-Droid and IzzyOnDroid all read.
 
-The maintainer's private pipeline uploads Play builds; GitHub Actions builds
-the release APK when a `v*` tag is pushed.
+The maintainer's private pipeline uploads a Play build to the internal track
+for every `v*` tag; GitHub Actions builds the release APK for the same tag.
 
 ## Development
 
