@@ -68,6 +68,18 @@ jobs:
           "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "dist/jolt-$VERSION_NAME.apk" \
             | grep -E "SHA-256 digest" > dist/signing-certificate.txt
 
+      # Play and GitHub share one app-signing key (docs/distribution.md), so a
+      # release signed with anything else must never go out: it wouldn't
+      # install over a Play build, or over an earlier GitHub one.
+      - name: Check the signing certificate
+        run: |
+          expected="$(grep -oE '([0-9A-F]{2}:){31}[0-9A-F]{2}' README.md | head -1 | tr -d ':' | tr 'A-F' 'a-f')"
+          actual="$(grep -oE '[0-9a-f]{64}' dist/signing-certificate.txt | head -1)"
+          if [ -z "$expected" ] || [ "$actual" != "$expected" ]; then
+            echo "::error::The APK is signed with $actual, not the app-signing certificate in README.md ($expected)."
+            exit 1
+          fi
+
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
