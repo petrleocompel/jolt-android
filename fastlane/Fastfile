@@ -87,6 +87,18 @@ platform :android do
     )
   end
 
+  desc "Render the Play phone screenshots (Robolectric, mock server, fake wearable)"
+  lane :screenshots do
+    dir = File.expand_path("metadata/android/en-US/images/phoneScreenshots", __dir__)
+    FileUtils.rm_f(Dir.glob(File.join(dir, "*.{png,jpg}")))
+    gradle(
+      task: "testReleaseUnitTest",
+      flags: "--tests '*StoreScreenshots*' --rerun",
+      properties: { "storeScreenshotsDir" => dir }
+    )
+    UI.success("Screenshots: #{dir}")
+  end
+
   desc "Upload the store listing text and images from fastlane/metadata, without a binary"
   lane :metadata do
     upload_to_play_store(

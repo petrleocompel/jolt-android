@@ -120,13 +120,18 @@ bundle exec fastlane build_release_apk     # signed APK
 bundle exec fastlane internal              # upload the AAB to the internal track
 bundle exec fastlane promote_to_production # internal → production
 bundle exec fastlane metadata              # store listing from fastlane/metadata
+bundle exec fastlane screenshots           # re-render the Play screenshots
+fastlane/store-graphics.sh                 # re-render the Play icon and feature graphic
 ```
 
 Release builds are signed when `ANDROID_KEYSTORE_FILE`,
 `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` are
 set, and take their version from `VERSION_CODE` / `VERSION_NAME`. The store
 listing lives in `fastlane/metadata/android/<locale>/`, the layout Google Play,
-F-Droid and IzzyOnDroid all read.
+F-Droid and IzzyOnDroid all read. Its screenshots are rendered by a Robolectric
+test from the release build against the mock server and the fake wearable, so
+they change only when the app does; the private pipeline offers a manual job
+that uploads the listing whenever `fastlane/metadata` changes on `main`.
 
 The maintainer's private pipeline uploads a Play build to the internal track
 for every `v*` tag; GitHub Actions builds the release APK for the same tag.

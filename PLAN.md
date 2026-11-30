@@ -135,7 +135,7 @@ in the notes. **OPEN** means not at parity yet.
 | About | `AboutView.swift` | `features/settings/SettingsScreens.kt` | Done. |
 | API tokens (list, mint, revoke) | none — iOS leaves this to the web dashboard | `features/settings/ApiTokensScreen.kt` | Beyond parity. Asked for in the Android brief; uses the existing `/me/tokens` API. |
 | Localization | none — iOS is English-only, no string catalogs | `res/values/strings.xml` for system-facing text (notifications, channels, permissions, push fallback) | **OPEN**: UI copy is English in code like iOS; extracting it and a Czech translation are follow-ups. |
-| App Store screenshots, design-reference tests, website | `UITests/*`, `fastlane/*`, `site/*` | — | **OPEN**: out of scope for the first Android build. |
+| App Store screenshots, design-reference tests, website | `UITests/*`, `fastlane/*`, `site/*` | `ui/StoreScreenshots.kt`, `fastlane/store-graphics.sh` | Adapted for the Play screenshots, icon and feature graphic. **OPEN**: design-reference tests and a website. |
 
 ## 2. Architecture
 
@@ -270,9 +270,8 @@ passes at each.
 - Shock Clock Max wire protocol (shared with iOS).
 - Device alarm payload on Pavlok 2/3 is unverified (shared with iOS).
 - UI copy extraction to `strings.xml` and a Czech translation.
-- Screenshot automation, design-reference comparison and website.
+- Design-reference comparison and website.
 - Battery-optimisation guidance for aggressive OEMs.
-- Store listing screenshots (`fastlane/metadata/android/en-US/images/phoneScreenshots`).
 - A `foss` build flavour without Firebase, then IzzyOnDroid and F-Droid with
   reproducible builds; push for it means UnifiedPush and a relay protocol
   change (see `docs/distribution.md`).

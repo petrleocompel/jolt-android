@@ -20,6 +20,9 @@ if (file("google-services.json").exists()) {
  */
 fun setting(name: String, default: String = ""): String = providers.gradleProperty(name).orNull?.takeIf { it.isNotBlank() } ?: default
 
+/** Where StoreScreenshots writes the Play screenshots; unset in normal builds. */
+val storeScreenshotsDir: String? = providers.gradleProperty("storeScreenshotsDir").orNull
+
 fun String.quoted(): String = "\"" + replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
 android {
@@ -90,10 +93,20 @@ android {
         targetCompatibility = JavaVersion.VERSION_21
     }
 
+    // Unit tests exist for one build type; screenshots want release.
+    if (storeScreenshotsDir != null) testBuildType = "release"
+
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
             isReturnDefaultValues = true
+            // StoreScreenshots renders the Play screenshots only when asked, on
+            // the release variant so no debug-only controls show:
+            // ./gradlew testReleaseUnitTest --tests '*StoreScreenshots*' -PstoreScreenshotsDir=<dir>
+            val screenshots = storeScreenshotsDir
+            all { test ->
+                if (screenshots != null) test.systemProperty("jolt.storeScreenshotsDir", screenshots)
+            }
         }
     }
 
