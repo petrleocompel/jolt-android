@@ -104,7 +104,7 @@ in the notes. **OPEN** means not at parity yet.
 | Device registration (`/v1/devices`, `/v1/devices/unregister`) | relay branch (App Attest) | `push/RelayClient.kt` | Adapted. No attestation and no challenge on Android, so installs from GitHub or other stores register like Play installs (C22); iOS keeps App Attest. Unregistering is `POST /v1/devices/unregister` (C5). |
 | `payloadKey` per (device, server), keystore-encrypted | relay branch (keychain) | `push/PayloadKeyStore.kt` | Done. A fresh key per relay token; the previous one opens pushes for 24 hours (C8). |
 | Server registration (`POST/DELETE devices/push-token`, relay shape) | `HTTPSocialBackend.registerPushToken` | `push/PushRegistrar.kt` | Done. A replaced registration is removed on the server and the relay (C7); `410 relay_token_revoked` triggers a fresh relay registration (C6). A given-up relay token stays pending until the relay confirms its revocation with a 2xx (C24). |
-| Envelope v1 decrypt (AES-256-GCM, AAD, type/serverId checks) | relay branch (NSE) | `push/EnvelopeCrypto.kt` | Done, tested against `envelope-v1.json` and `server-id.json`. |
+| Envelope v1 decrypt (AES-256-GCM, AAD, type/serverId checks) | relay branch (NSE) | `push/EnvelopeCrypto.kt` | Done, tested against `envelope-v1.json` and `server-id.json`. A poke or test whose sealed `sentAt` is missing, over 300 s old or over 60 s ahead is refused like an unreadable one, and checked again on a notification tap (C23). |
 | Data message → notification + fire + ack | `AppNotificationDelegate`, `JoltAppDelegate` | `push/JoltMessagingService.kt`, `push/IncomingPushHandler.kt` | Adapted. Android draws its own notification and fires from the data message; no alert/silent pair. Acked with `path: background` (C20); a push without `enc` is dropped (C9). |
 | Fallback text when decryption fails | APNs `loc-key` | `R.string.push_fallback_*` | Done: a localised generic notification, nothing fires (C10). |
 | Push diagnostics: devices, test push, polling acks | `Features/Settings/NotificationTest*.swift`, `Domain/Models/PushDiagnostics.swift` | `features/settings/NotificationTestScreen.kt` | Done. Also shows the push config and relay registration state. This phone is matched in `GET /devices` by the relay token's last 8 characters (C12), and `pushTransport` decides whether the server can deliver (C19). |
@@ -215,10 +215,12 @@ Async streams (`AsyncStream` + `StreamHub` on iOS) become `StateFlow` and
    Notifications says the server does not support push for Android.
 5. A data message `{type, srv, enc}` arrives in `JoltMessagingService`. The
    envelope is decrypted with the key for `srv`/`kid`, the inner type and
-   `serverId` are checked, and the payload goes to the same handler as on iOS:
+   `serverId` are checked, so is the freshness of `sentAt` (C23), and the
+   payload goes to the same handler as on iOS:
    notification, wrong-addressee check, DND, fire once, ack with
-   `path: background`. A failed decryption shows the fallback text and
-   nothing fires; a push with no envelope at all is dropped.
+   `path: background`. A failed decryption or a stale push shows the
+   fallback text and nothing fires; a push with no envelope at all is
+   dropped.
 6. Sign-out deletes the registration on the server (`DELETE devices/push-token`)
    and forgets the keys at once, and revokes the relay token through the
    pending list of step 3.8 (C24).

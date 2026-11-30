@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.common.truth.Truth.assertThat
 import cz.peelco.jolt.app.Notifications
+import cz.peelco.jolt.domain.model.IncomingPush
 import cz.peelco.jolt.domain.model.PokeDeliveryStatus
 import cz.peelco.jolt.domain.model.PokeEvent
 import cz.peelco.jolt.domain.model.PokePushPayload
@@ -20,11 +21,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.time.Instant
 import java.util.UUID
 
 /** What the FCM service does with a data message. */
@@ -79,7 +82,10 @@ class IncomingPushHandlerTest {
             }
         }
 
-    private val handler = IncomingPushHandler(context, { srv, kid -> key.takeIf { srv == serverId && kid == EnvelopeCrypto.kid(key) } }, pokes, diagnostics)
+    /** The phone's clock: a minute after the pushes below were sent. */
+    private var now = Instant.parse("2026-10-09T12:34:00Z")
+
+    private val handler = IncomingPushHandler(context, { srv, kid -> key.takeIf { srv == serverId && kid == EnvelopeCrypto.kid(key) } }, pokes, diagnostics) { now }
 
     private fun message(
         kind: String,
@@ -105,7 +111,7 @@ class IncomingPushHandlerTest {
             handler.handle(
                 message(
                     "test",
-                    """{"type":"test","test":{"testID":"${UUID.randomUUID()}","deviceID":"${UUID.randomUUID()}","serverId":"$serverId"}}""",
+                    """{"type":"test","test":{"testID":"${UUID.randomUUID()}","deviceID":"${UUID.randomUUID()}","serverId":"$serverId","sentAt":"2026-10-09T12:33:00Z"}}""",
                 ),
             )
             assertThat(diagnostics.acks).containsExactly(TestPushPath.BACKGROUND)
@@ -118,7 +124,7 @@ class IncomingPushHandlerTest {
             handler.handle(
                 message(
                     "poke",
-                    """{"type":"poke","poke":{"pokeID":"${UUID.randomUUID()}","serverId":"$serverId","senderHandle":"alice","senderDisplayName":"Alice","stimulus":{"kind":"zap","intensity":30,"repetitions":1}}}""",
+                    poke("2026-10-09T12:33:00Z"),
                 ),
             )
             assertThat(pokes.handled).hasSize(1)
@@ -139,5 +145,39 @@ class IncomingPushHandlerTest {
             handler.handle(mapOf("type" to "poke", "srv" to serverId))
             assertThat(pokes.handled).isEmpty()
             assertThat(notifications).isEmpty()
+        }
+
+    private fun poke(sentAt: String?) =
+        """{"type":"poke","poke":{"pokeID":"${UUID.randomUUID()}","serverId":"$serverId","senderHandle":"alice","senderDisplayName":"Alice",""" +
+            """"stimulus":{"kind":"zap","intensity":30,"repetitions":1}${sentAt?.let { ""","sentAt":"$it"""" }.orEmpty()}}}"""
+
+    @Test
+    fun aStalePokeShowsTheFallbackAndFiresNothing() =
+        runTest {
+            // Six minutes old: past the 300 seconds a relayed poke may take (C23).
+            handler.handle(message("poke", poke("2026-10-09T12:28:00Z")))
+            assertThat(pokes.handled).isEmpty()
+            assertThat(shadowOf(notifications.single()).contentText).isEqualTo("You got a poke. Open Jolt to see it.")
+        }
+
+    @Test
+    fun aPokeWithoutSentAtOrFromTheFutureFiresNothing() =
+        runTest {
+            handler.handle(message("poke", poke(null)))
+            handler.handle(message("poke", poke("2026-10-09T12:35:30Z")))
+            assertThat(pokes.handled).isEmpty()
+        }
+
+    @Test
+    fun tappingAnOldNotificationFiresNothing() =
+        runTest {
+            val fresh = IncomingPush.parse(Json.parseToJsonElement(poke("2026-10-09T12:33:00Z")).jsonObject)!!
+            handler.handleTap(fresh)
+            assertThat(pokes.handled).hasSize(1)
+
+            // The same notification tapped ten minutes later, perhaps after a restart (C23).
+            now = Instant.parse("2026-10-09T12:44:00Z")
+            handler.handleTap(fresh)
+            assertThat(pokes.handled).hasSize(1)
         }
 }

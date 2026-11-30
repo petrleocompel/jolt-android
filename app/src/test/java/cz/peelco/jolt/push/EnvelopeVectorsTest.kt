@@ -13,6 +13,7 @@ import org.junit.Test
 import java.security.KeyPairGenerator
 import java.security.SecureRandom
 import java.security.spec.NamedParameterSpec
+import java.time.Instant
 
 /** Normative vectors from jolt-relay `spec/vectors/` (see resources/vectors/README.md). */
 private fun vector(name: String): JsonObject =
@@ -26,6 +27,9 @@ class EnvelopeVectorsTest {
     private val cases = vectors.getValue("cases").jsonArray.map { it.jsonObject }
 
     private fun case(name: String) = cases.first { it.string("name") == name }
+
+    /** Two minutes after the vectors' poke was sent, so both cases are fresh (C23). */
+    private val vectorTime = Instant.parse("2026-10-09T12:34:00Z")
 
     private fun envelope(case: JsonObject): Envelope {
         val env = case.getValue("envelope").jsonObject
@@ -84,14 +88,14 @@ class EnvelopeVectorsTest {
 
     @Test
     fun aDataMessageDecodesIntoThePayload() {
-        val poke = EnvelopeCrypto.decode(data(case("poke"))) { _, _ -> key }
+        val poke = EnvelopeCrypto.decode(data(case("poke")), vectorTime) { _, _ -> key }
         val payload = ((poke as EnvelopeCrypto.Decoded.Push).push as IncomingPush.Poke).payload
         assertThat(payload.senderDisplayName).isEqualTo("Alice")
         assertThat(payload.stimulus.kind).isEqualTo(StimulusKind.ZAP)
         assertThat(payload.stimulus.repetitions).isEqualTo(2)
         assertThat(payload.serverId).isEqualTo("srv_kzdvvj2umnduyauf35o36k6kw4")
 
-        val test = EnvelopeCrypto.decode(data(case("test-with-stimulus"))) { _, _ -> key }
+        val test = EnvelopeCrypto.decode(data(case("test-with-stimulus")), vectorTime) { _, _ -> key }
         val testPayload = ((test as EnvelopeCrypto.Decoded.Push).push as IncomingPush.Test).payload
         assertThat(testPayload.stimulus?.kind).isEqualTo(StimulusKind.VIBE)
     }
@@ -99,12 +103,12 @@ class EnvelopeVectorsTest {
     @Test
     fun theKeyIsLookedUpByServerAndKid() {
         var asked: Pair<String, String>? = null
-        EnvelopeCrypto.decode(data(case("poke"))) { serverId, kid ->
+        EnvelopeCrypto.decode(data(case("poke")), vectorTime) { serverId, kid ->
             asked = serverId to kid
             key
         }
         assertThat(asked).isEqualTo("srv_kzdvvj2umnduyauf35o36k6kw4" to "AOmIZ37s-Uw")
-        assertThat(EnvelopeCrypto.decode(data(case("poke"))) { _, _ -> null }).isInstanceOf(EnvelopeCrypto.Decoded.Unreadable::class.java)
+        assertThat(EnvelopeCrypto.decode(data(case("poke")), vectorTime) { _, _ -> null }).isInstanceOf(EnvelopeCrypto.Decoded.Unreadable::class.java)
     }
 
     @Test
@@ -129,6 +133,32 @@ class EnvelopeVectorsTest {
 
         val wrongInnerServer = case("poke").string("plaintext").replace(serverId, "srv_bbbbbbbbbbbbbbbbbbbbbbbbbb")
         assertThat(EnvelopeCrypto.decode(message("poke", wrongInnerServer)) { _, _ -> key }).isInstanceOf(EnvelopeCrypto.Decoded.Unreadable::class.java)
+    }
+
+    @Test
+    fun onlyAFreshPushIsDelivered() {
+        val poke = data(case("poke"))
+        val sentAt = Instant.parse("2026-10-09T12:32:00Z")
+
+        fun decodedAt(now: Instant) = EnvelopeCrypto.decode(poke, now) { _, _ -> key }
+
+        // Up to 300 seconds old, and up to 60 seconds ahead of this phone (C23).
+        assertThat(decodedAt(sentAt.plusSeconds(300))).isInstanceOf(EnvelopeCrypto.Decoded.Push::class.java)
+        assertThat(decodedAt(sentAt.minusSeconds(60))).isInstanceOf(EnvelopeCrypto.Decoded.Push::class.java)
+        assertThat(decodedAt(sentAt.plusSeconds(301))).isEqualTo(EnvelopeCrypto.Decoded.Stale("poke", sentAt))
+        assertThat(decodedAt(sentAt.minusSeconds(61))).isEqualTo(EnvelopeCrypto.Decoded.Stale("poke", sentAt))
+        // Yesterday's poke, sent again by a relay that kept it.
+        assertThat(decodedAt(sentAt.plusSeconds(86_400))).isInstanceOf(EnvelopeCrypto.Decoded.Stale::class.java)
+    }
+
+    @Test
+    fun aPushWithoutSentAtIsStale() {
+        val serverId = "srv_kzdvvj2umnduyauf35o36k6kw4"
+        val plaintext = case("poke").string("plaintext").replace(Regex(""","sentAt":"[^"]*""""), "")
+        assertThat(plaintext).doesNotContain("sentAt")
+        val message =
+            mapOf("type" to "poke", "srv" to serverId, "enc" to Json.encodeToString(Envelope.serializer(), EnvelopeCrypto.seal(key, serverId, "poke", plaintext.toByteArray())))
+        assertThat(EnvelopeCrypto.decode(message, vectorTime) { _, _ -> key }).isEqualTo(EnvelopeCrypto.Decoded.Stale("poke", null))
     }
 
     @Test

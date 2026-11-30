@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonPrimitive
+import java.time.Instant
 
 /**
  * An incoming poke, self-contained (sender name and the exact stimulus) so
@@ -72,6 +73,14 @@ sealed interface IncomingPush {
     data class Test(
         val payload: TestPushPayload,
     ) : IncomingPush
+
+    /** When the server sent it, if it says. */
+    val sentAt: Instant?
+        get() =
+            when (this) {
+                is Poke -> payload.sentAt
+                is Test -> payload.sentAt
+            }
 
     companion object {
         private val json = Json { ignoreUnknownKeys = true }

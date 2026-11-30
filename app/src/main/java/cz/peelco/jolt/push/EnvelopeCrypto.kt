@@ -9,6 +9,8 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.time.Duration
+import java.time.Instant
 import java.util.Base64
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
@@ -110,6 +112,17 @@ object EnvelopeCrypto {
         ) : Decoded
 
         /**
+         * A poke or test that opened and checked out, but whose sealed
+         * `sentAt` is missing, too old or too far ahead (protocol C23). A
+         * relay that kept a sealed push could send it again later, and it
+         * would still open, so it is treated like an unreadable one.
+         */
+        data class Stale(
+            val kind: String,
+            val sentAt: Instant?,
+        ) : Decoded
+
+        /**
          * A poke or test with no envelope. Android only ever registers
          * through the relay, so every push is encrypted and this is dropped
          * without a word (protocol C9). That holds while a revoked relay
@@ -129,10 +142,12 @@ object EnvelopeCrypto {
      * 1. look up the key for `srv` and the envelope's `kid`;
      * 2. decrypt with AAD built from `srv` and `type`;
      * 3. check the decrypted `type` equals the outer one;
-     * 4. check the `serverId` inside equals `srv`.
+     * 4. check the `serverId` inside equals `srv`;
+     * 5. check the sealed `sentAt` is fresh at [now] (C23).
      */
     fun decode(
         data: Map<String, String>,
+        now: Instant = Instant.now(),
         keyFor: (serverId: String, kid: String) -> ByteArray?,
     ): Decoded {
         val kind = data["type"]?.takeIf { it == "poke" || it == "test" } ?: return Decoded.NotJolt
@@ -153,10 +168,35 @@ object EnvelopeCrypto {
         val innerServerId = (body[kind] as? JsonObject)?.get("serverId")?.jsonPrimitive?.contentOrNull
         if (innerServerId != serverId) return Decoded.Unreadable(kind, "serverId inside differs from srv")
         val push = IncomingPush.parse(body) ?: return Decoded.Unreadable(kind, "payload doesn't decode")
+        if (!PushFreshness.isFresh(push.sentAt, now)) return Decoded.Stale(kind, push.sentAt)
         return Decoded.Push(push, serverId)
     }
 
     internal fun sha256(bytes: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(bytes)
+}
+
+/**
+ * How fresh a relayed poke or test must be (protocol C23). The server gives
+ * both 300 seconds to live, because a stimulus that arrives late is worse than
+ * one that never does (C4); FCM enforces that TTL, but a relay that kept a
+ * sealed push could send it again any time, and only this check stops it.
+ */
+object PushFreshness {
+    /** The oldest a push may be. */
+    val MAX_AGE: Duration = Duration.ofSeconds(300)
+
+    /** How far ahead of this phone's clock the server's may run. */
+    val ALLOWED_CLOCK_SKEW: Duration = Duration.ofSeconds(60)
+
+    /** False for a missing [sentAt], one older than [MAX_AGE], or one further ahead than [ALLOWED_CLOCK_SKEW]. */
+    fun isFresh(
+        sentAt: Instant?,
+        now: Instant,
+    ): Boolean {
+        if (sentAt == null) return false
+        val age = Duration.between(sentAt, now)
+        return age <= MAX_AGE && age >= ALLOWED_CLOCK_SKEW.negated()
+    }
 }
 
 /** `srv_` + lowercase base32 of the first 16 bytes of SHA-256(Ed25519 public key). */

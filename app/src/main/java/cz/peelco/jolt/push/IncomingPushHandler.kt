@@ -11,6 +11,7 @@ import cz.peelco.jolt.domain.model.TestPushPayload
 import cz.peelco.jolt.domain.repository.PokeRepository
 import cz.peelco.jolt.domain.repository.PushDiagnosticsRepository
 import kotlinx.serialization.json.Json
+import java.time.Instant
 
 /** Puts a decrypted push into a notification's tap intent and reads it back. */
 object PushTapExtras {
@@ -59,9 +60,10 @@ class IncomingPushHandler(
     private val keyFor: (serverId: String, kid: String) -> ByteArray?,
     private val pokes: PokeRepository,
     private val diagnostics: PushDiagnosticsRepository,
+    private val now: () -> Instant = Instant::now,
 ) {
     suspend fun handle(data: Map<String, String>) {
-        when (val decoded = EnvelopeCrypto.decode(data, keyFor)) {
+        when (val decoded = EnvelopeCrypto.decode(data, now(), keyFor)) {
             EnvelopeCrypto.Decoded.NotJolt -> Unit
             is EnvelopeCrypto.Decoded.Dropped -> Log.w(TAG, "Dropped a ${decoded.kind} push with no envelope")
             is EnvelopeCrypto.Decoded.Unreadable -> {
@@ -70,14 +72,32 @@ class IncomingPushHandler(
                 Log.w(TAG, "Dropped an unreadable ${decoded.kind} push: ${decoded.reason}")
                 Notifications.showFallback(context, decoded.kind)
             }
+            is EnvelopeCrypto.Decoded.Stale -> {
+                // Too old or from the future (protocol C23): perhaps a relay
+                // sending a kept push again. Like iOS, only the generic text
+                // shows, and nothing fires.
+                Log.w(TAG, "Dropped a ${decoded.kind} push sent at ${decoded.sentAt}")
+                Notifications.showFallback(context, decoded.kind)
+            }
             // A data message is acked as "background" whether or not the
             // app is open (protocol C20).
             is EnvelopeCrypto.Decoded.Push -> deliver(decoded.push, TestPushPath.BACKGROUND, notify = true)
         }
     }
 
-    /** The user tapped one of our notifications. */
-    suspend fun handleTap(push: IncomingPush) = deliver(push, TestPushPath.ALERT, notify = false)
+    /**
+     * The user tapped one of our notifications. Freshness is checked again
+     * (protocol C23), as iOS does when it opens a tapped push: the firer's
+     * de-duplication doesn't survive a restart, so an old notification
+     * tapped later must not fire.
+     */
+    suspend fun handleTap(push: IncomingPush) {
+        if (!PushFreshness.isFresh(push.sentAt, now())) {
+            Log.w(TAG, "Ignored a tap on a push sent at ${push.sentAt}")
+            return
+        }
+        deliver(push, TestPushPath.ALERT, notify = false)
+    }
 
     private suspend fun deliver(
         push: IncomingPush,
