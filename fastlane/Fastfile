@@ -102,6 +102,9 @@ platform :android do
   desc "Upload the store listing text and images from fastlane/metadata, without a binary"
   lane :metadata do
     upload_to_play_store(
+      # supply ties the listing to a release on some track, and production
+      # has none until the first promotion; internal always has one.
+      track: "internal",
       skip_upload_apk: true,
       skip_upload_aab: true,
       skip_upload_metadata: false,
