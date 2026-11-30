@@ -42,9 +42,11 @@ variables:
   # The version code is the commit count, so the clone needs all of history.
   GIT_DEPTH: "0"
   GRADLE_USER_HOME: "$CI_PROJECT_DIR/.gradle"
-  # Robolectric downloads android-all from Maven Central on first use; kept
-  # here and cached, so a flaky connection to Central doesn't fail the tests.
+  # Robolectric downloads android-all on first use. Kept here and cached,
+  # and fetched from Google's Maven Central mirror: Central answers this
+  # runner with 429.
   ROBOLECTRIC_MAVEN_REPO: "$CI_PROJECT_DIR/.m2/repository"
+  ROBOLECTRIC_REPO_URL: "https://maven-central.storage-download.googleapis.com/maven2"
   ANDROID_SDK_ROOT: "$CI_PROJECT_DIR/.android-sdk"
   ANDROID_HOME: "$CI_PROJECT_DIR/.android-sdk"
   GRADLE_OPTS: >-

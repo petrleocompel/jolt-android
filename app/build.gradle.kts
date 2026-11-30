@@ -105,12 +105,16 @@ android {
             // the release variant so no debug-only controls show:
             // ./gradlew testReleaseUnitTest --tests '*StoreScreenshots*' -PstoreScreenshotsDir=<dir>
             val screenshots = storeScreenshotsDir
-            // Where Robolectric keeps the android-all jars it downloads; CI
-            // points it into the project so the jars are cached between jobs.
+            // Where Robolectric keeps the android-all jars it downloads, and
+            // where it downloads them from. CI keeps them in the project so
+            // they are cached between jobs, and fetches them from a mirror
+            // because Maven Central rate-limits the runner.
             val robolectricRepo = providers.environmentVariable("ROBOLECTRIC_MAVEN_REPO").orNull
+            val robolectricRepoUrl = providers.environmentVariable("ROBOLECTRIC_REPO_URL").orNull
             all { test ->
                 if (screenshots != null) test.systemProperty("jolt.storeScreenshotsDir", screenshots)
                 if (robolectricRepo != null) test.systemProperty("maven.repo.local", robolectricRepo)
+                if (robolectricRepoUrl != null) test.systemProperty("robolectric.dependency.repo.url", robolectricRepoUrl)
             }
         }
     }
