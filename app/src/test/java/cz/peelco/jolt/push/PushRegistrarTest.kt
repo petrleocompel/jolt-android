@@ -200,8 +200,9 @@ class PushRegistrarTest {
     fun signingOutRevokesBothHalvesAndForgetsTheKey() =
         runTest {
             val (backend, registrar) = setUp()
-            backend.sessionListener = registrar
             backend.logIn("b@example.com", "pw")
+            // Attached after signing in, so no second registration runs in the background.
+            backend.sessionListener = registrar
             registrar.register()
             val kid = body(server.last { it.first == "POST devices/push-token" }.second)["keyId"]!!.jsonPrimitive.content
             backend.logOut()
@@ -309,8 +310,9 @@ class PushRegistrarTest {
     fun aRateLimitedUnregisterIsRetriedLater() =
         runTest {
             val (backend, registrar) = setUp()
-            backend.sessionListener = registrar
             backend.logIn("b@example.com", "pw")
+            // Attached after signing in, so no second registration runs in the background.
+            backend.sessionListener = registrar
             registrar.register()
 
             rateLimited["v1/devices/unregister"] = null
@@ -335,8 +337,9 @@ class PushRegistrarTest {
     fun anUnreachableRelayKeepsTheTokenPendingUntilItConfirms() =
         runTest {
             val (backend, registrar) = setUp()
-            backend.sessionListener = registrar
             backend.logIn("b@example.com", "pw")
+            // Attached after signing in, so no second registration runs in the background.
+            backend.sessionListener = registrar
             registrar.register()
             val kid = body(server.last { it.first == "POST devices/push-token" }.second)["keyId"]!!.jsonPrimitive.content
 
@@ -386,8 +389,9 @@ class PushRegistrarTest {
     fun aPendingTokenIsRetriedAtTheNextLaunch() =
         runTest {
             val (backend, registrar) = setUp()
-            backend.sessionListener = registrar
             backend.logIn("b@example.com", "pw")
+            // Attached after signing in, so no second registration runs in the background.
+            backend.sessionListener = registrar
             registrar.register()
             unreachable += "v1/devices/unregister"
             backend.logOut()
