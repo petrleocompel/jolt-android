@@ -63,7 +63,18 @@ variables:
 .android:
   image: eclipse-temurin:21-jdk-noble
   before_script:
-    - apt-get update -qq && apt-get install -y -qq unzip curl git > /dev/null
+    # Only what the image lacks. When Ubuntu's main archive can't be reached,
+    # try again from a mirror: apt-get update only warns, so the install is
+    # what fails.
+    - |
+      missing=""
+      for tool in unzip curl git; do command -v "$tool" > /dev/null || missing="$missing $tool"; done
+      if [ -n "$missing" ]; then
+        if ! { apt-get update -qq && apt-get install -y -qq $missing > /dev/null; }; then
+          sed -i -E 's#http://(archive|security)\.ubuntu\.com/ubuntu#https://mirrors.edge.kernel.org/ubuntu#' /etc/apt/sources.list.d/ubuntu.sources
+          apt-get update -qq && apt-get install -y -qq $missing > /dev/null
+        fi
+      fi
     - |
       if [ ! -d "$ANDROID_SDK_ROOT/cmdline-tools/latest" ]; then
         mkdir -p "$ANDROID_SDK_ROOT/cmdline-tools"
