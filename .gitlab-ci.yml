@@ -177,13 +177,16 @@ bundle-release:
   stage: build
   needs: []
   script:
+    # The build reads VERSION_CODE and VERSION_NAME from the environment.
     - ./gradlew bundleRelease
-        -Pandroid.injected.version.code=$VERSION_CODE
-        -Pandroid.injected.version.name=$VERSION_NAME
     # The minified APK too: R8 problems only surface in the release variant.
     - ./gradlew assembleRelease
-        -Pandroid.injected.version.code=$VERSION_CODE
-        -Pandroid.injected.version.name=$VERSION_NAME
+    # Play takes each version code once, so a build that lost its version
+    # must stop here rather than at the upload.
+    - |
+      badging="$("$ANDROID_SDK_ROOT/build-tools/37.0.0/aapt2" dump badging app/build/outputs/apk/release/app-release.apk | head -1)"
+      echo "$badging"
+      echo "$badging" | grep -q "versionCode='$VERSION_CODE' versionName='$VERSION_NAME'"
   artifacts:
     expire_in: 1 month
     paths:

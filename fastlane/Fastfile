@@ -16,16 +16,6 @@
 
 default_platform(:android)
 
-# The commit count on main: the same number for the same commit on GitLab,
-# GitHub and in a reproducible rebuild, which a key shared across channels
-# needs (see docs/distribution.md).
-def version_properties
-  {
-    "android.injected.version.code" => ENV.fetch("VERSION_CODE", "1"),
-    "android.injected.version.name" => ENV.fetch("VERSION_NAME", "1.0.0-local")
-  }
-end
-
 def aab_path
   lane_context[SharedValues::GRADLE_AAB_OUTPUT_PATH] ||
     ENV["AAB_PATH"] ||
@@ -50,13 +40,13 @@ platform :android do
 
   desc "Signed release AAB for Google Play"
   lane :build_release do
-    gradle(task: "bundle", build_type: "Release", properties: version_properties)
+    gradle(task: "bundle", build_type: "Release")
     UI.success("AAB: #{aab_path}")
   end
 
   desc "Signed release APK, for GitHub Releases and sideloading"
   lane :build_release_apk do
-    gradle(task: "assemble", build_type: "Release", properties: version_properties)
+    gradle(task: "assemble", build_type: "Release")
   end
 
   desc "Upload the AAB to the internal track"

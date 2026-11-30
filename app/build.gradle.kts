@@ -34,9 +34,10 @@ android {
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
 
-        // Overridden in CI via -Pandroid.injected.version.code/name.
-        versionCode = 1
-        versionName = "1.0.0"
+        // The commit count and the tag's version in CI (README, Releasing).
+        // Read here because AGP 9 ignores -Pandroid.injected.version.*.
+        versionCode = providers.environmentVariable("VERSION_CODE").orNull?.takeIf { it.isNotBlank() }?.toInt() ?: 1
+        versionName = providers.environmentVariable("VERSION_NAME").orNull?.takeIf { it.isNotBlank() } ?: "1.0.0-local"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
