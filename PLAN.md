@@ -192,6 +192,7 @@ Async streams (`AsyncStream` + `StreamHub` on iOS) become `StateFlow` and
    server `GET push/config`.
 3. `transport: relay`:
    1. Check `relay.url` is HTTPS and its host is in `RELAY_ALLOWED_HOSTS`.
+      If not, report it and leave the current registration alone (C25).
    2. Load or create the `payloadKey` for `relay.serverId`.
    3. `POST /v1/devices` with `platform: android`, `provider: fcm` and no
       attestation (C22).

@@ -320,4 +320,26 @@ class PushRegistrarTest {
             registrar.register()
             assertThat(relay.count { it.first == "POST v1/devices/unregister" }).isEqualTo(attempts + 1)
         }
+
+    @Test
+    fun aRelayOffTheAllowListLeavesTheWorkingRegistrationAlone() =
+        runTest {
+            val (backend, registrar) = setUp()
+            backend.logIn("b@example.com", "pw")
+            registrar.register()
+
+            pushConfig = """{"transport":"relay","relay":{"url":"https://evil.example/","serverId":"$serverId"}}"""
+            registrar.register()
+            // Reported, and nothing else changes (C25).
+            assertThat(registrar.status.value).isEqualTo(PushStatus.RelayNotAllowed("evil.example"))
+            assertThat(relay.none { it.first == "POST v1/devices/unregister" }).isTrue()
+            assertThat(server.none { it.first == "DELETE devices/push-token" }).isTrue()
+            assertThat(relay.count { it.first == "POST v1/devices" }).isEqualTo(1)
+
+            // Back on the trusted relay, the same registration carries on.
+            pushConfig = """{"transport":"relay","relay":{"url":"https://relay.example/","serverId":"$serverId"}}"""
+            registrar.register()
+            assertThat(relay.count { it.first == "POST v1/devices" }).isEqualTo(1)
+            assertThat(registrar.status.value).isEqualTo(PushStatus.Registered(serverId, "relay.example", "1aaaaaaaa".takeLast(8)))
+        }
 }

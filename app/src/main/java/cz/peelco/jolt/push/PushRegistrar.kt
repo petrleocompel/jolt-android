@@ -239,6 +239,8 @@ class PushRegistrar(
         val relayUrl = RelayClient.normalize(relay.url)
         val relayHost = runCatching { URI(relayUrl).host }.getOrNull().orEmpty()
         if (!allowList.allows(relayUrl)) {
+            // Reported, and nothing else: no registration with that relay, and
+            // the one that works stays (protocol C25).
             state.value = PushStatus.RelayNotAllowed(relayHost.ifEmpty { relay.url })
             return
         }
