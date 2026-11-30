@@ -24,6 +24,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Test
+import java.io.IOException
 
 class PushRegistrarTest {
     private val json = headersOf(HttpHeaders.ContentType, "application/json")
@@ -40,6 +41,11 @@ class PushRegistrarTest {
     private val rateLimited = mutableMapOf<String, String?>()
     private var clock = 1_000_000L
     private val scheduledRetries = mutableListOf<Long>()
+    private val pendingRetries = mutableListOf<Long>()
+
+    /** Relay paths that can't be reached, or answer with this status instead. */
+    private val unreachable = mutableSetOf<String>()
+    private val failing = mutableMapOf<String, HttpStatusCode>()
 
     /** Relay tokens the server reports as revoked by the relay (C6). */
     private val revokedTokens = mutableSetOf<String>()
@@ -74,7 +80,9 @@ class PushRegistrarTest {
                 // One relay in the tests is mounted under /jolt (C1).
                 val path = request.url.encodedPath.removePrefix("/").removePrefix("jolt/")
                 relay += "${request.method.value} $path" to (request.body as? TextContent)?.text
+                if (path in unreachable) throw IOException("relay unreachable")
                 when {
+                    path in failing -> respond("", failing.getValue(path))
                     path in rateLimited ->
                         respond(
                             """{"error":"rate_limited"}""",
@@ -94,7 +102,7 @@ class PushRegistrarTest {
 
                 override suspend fun token() = fcmToken
             }
-        val registrar = PushRegistrar(backend, secrets, keys, tokens, RelayAllowList.parse(allowed), { RelayClient(it, relayEngine) }, "cz.peelco.jolt", backgroundScope, now = { clock }, scheduleRetry = { scheduledRetries += it })
+        val registrar = PushRegistrar(backend, secrets, keys, tokens, RelayAllowList.parse(allowed), { RelayClient(it, relayEngine) }, "cz.peelco.jolt", backgroundScope, now = { clock }, scheduleRetry = { scheduledRetries += it }, schedulePendingRetry = { pendingRetries += it })
         return backend to registrar
     }
 
@@ -319,6 +327,79 @@ class PushRegistrarTest {
             // Once done, it isn't sent again.
             registrar.register()
             assertThat(relay.count { it.first == "POST v1/devices/unregister" }).isEqualTo(attempts + 1)
+        }
+
+    private fun unregisters() = relay.filter { it.first == "POST v1/devices/unregister" }.map { it.second }
+
+    @Test
+    fun anUnreachableRelayKeepsTheTokenPendingUntilItConfirms() =
+        runTest {
+            val (backend, registrar) = setUp()
+            backend.sessionListener = registrar
+            backend.logIn("b@example.com", "pw")
+            registrar.register()
+            val kid = body(server.last { it.first == "POST devices/push-token" }.second)["keyId"]!!.jsonPrimitive.content
+
+            unreachable += "v1/devices/unregister"
+            backend.logOut()
+            // The server's row and the key go at once; only the relay token waits (C24).
+            assertThat(server.last { it.first == "DELETE devices/push-token" }.second).isEqualTo("""{"relayToken":"rt_1aaaaaaaa"}""")
+            assertThat(registrar.payloadKey(serverId, kid)).isNull()
+            assertThat(registrar.hasPendingUnregisters).isTrue()
+            assertThat(pendingRetries).containsExactly(RelayClient.DEFAULT_RETRY_AFTER_SECONDS * 1000)
+
+            // Still out of reach a minute later: kept, and tried again later.
+            registrar.retryPendingUnregisters()
+            assertThat(registrar.hasPendingUnregisters).isTrue()
+            assertThat(pendingRetries).hasSize(2)
+
+            unreachable.clear()
+            registrar.retryPendingUnregisters()
+            assertThat(unregisters().last()).isEqualTo("""{"relayToken":"rt_1aaaaaaaa"}""")
+            assertThat(registrar.hasPendingUnregisters).isFalse()
+            val sent = unregisters().size
+            registrar.retryPendingUnregisters()
+            assertThat(unregisters()).hasSize(sent)
+        }
+
+    @Test
+    fun onlyA2xxFromTheRelayRetiresAPendingToken() =
+        runTest {
+            val (backend, registrar) = setUp()
+            backend.logIn("b@example.com", "pw")
+            registrar.register()
+
+            // A new FCM token replaces rt_1, but the relay fails to revoke it (C7, C24).
+            failing["v1/devices/unregister"] = HttpStatusCode.ServiceUnavailable
+            registrar.register(knownToken = "fcm-2")
+            assertThat(registrar.status.value).isEqualTo(PushStatus.Registered(serverId, "relay.example", "2aaaaaaaa".takeLast(8)))
+            assertThat(registrar.hasPendingUnregisters).isTrue()
+
+            // Every registration tries again first.
+            failing.clear()
+            registrar.register(knownToken = "fcm-2")
+            assertThat(unregisters().last()).isEqualTo("""{"relayToken":"rt_1aaaaaaaa"}""")
+            assertThat(registrar.hasPendingUnregisters).isFalse()
+        }
+
+    @Test
+    fun aPendingTokenIsRetriedAtTheNextLaunch() =
+        runTest {
+            val (backend, registrar) = setUp()
+            backend.sessionListener = registrar
+            backend.logIn("b@example.com", "pw")
+            registrar.register()
+            unreachable += "v1/devices/unregister"
+            backend.logOut()
+            assertThat(registrar.hasPendingUnregisters).isTrue()
+
+            // A new process over the same storage, still signed out.
+            unreachable.clear()
+            val (_, relaunched) = setUp()
+            assertThat(relaunched.hasPendingUnregisters).isTrue()
+            relaunched.retryPendingUnregisters()
+            assertThat(unregisters().last()).isEqualTo("""{"relayToken":"rt_1aaaaaaaa"}""")
+            assertThat(relaunched.hasPendingUnregisters).isFalse()
         }
 
     @Test

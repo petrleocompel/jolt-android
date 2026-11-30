@@ -92,6 +92,8 @@ class PushRegistrar(
     private val now: () -> Long = System::currentTimeMillis,
     /** Runs [register] again after the given delay; replaced in tests. */
     private val scheduleRetry: ((delayMillis: Long) -> Unit)? = null,
+    /** Runs [retryPendingUnregisters] after the given delay; replaced in tests. */
+    private val schedulePendingRetry: ((delayMillis: Long) -> Unit)? = null,
 ) : SessionListener {
     private val state = MutableStateFlow<PushStatus>(PushStatus.SignedOut)
     val status: StateFlow<PushStatus> = state.asStateFlow()
@@ -102,8 +104,14 @@ class PushRegistrar(
     /** No relay calls before this moment: the relay's last `Retry-After`. */
     @Volatile private var relayNotBefore = 0L
     private var retryJob: Job? = null
+    private var pendingRetryJob: Job? = null
 
-    /** A registration the relay couldn't revoke yet because it asked to wait. */
+    /**
+     * A relay registration Jolt has stopped using whose revocation the relay
+     * hasn't confirmed with a 2xx yet. Until it does, the relay can still push
+     * with the token, so the token is kept and retried, never forgotten
+     * (protocol C24).
+     */
     @Serializable
     private data class PendingUnregister(
         val relayUrl: String,
@@ -140,6 +148,17 @@ class PushRegistrar(
         kid: String,
     ): ByteArray? = payloadKeys.find(serverId, kid)
 
+    /** At launch: retries revocations the relay hasn't confirmed yet (C24). */
+    fun start() {
+        scope.launch { retryPendingUnregisters() }
+    }
+
+    /** Asks the relay again to revoke the tokens it hasn't confirmed revoking. */
+    suspend fun retryPendingUnregisters() = mutex.withLock { flushPendingUnregisters() }
+
+    /** Whether a relay token is still waiting for the relay to confirm its revocation. */
+    val hasPendingUnregisters: Boolean get() = pendingUnregisters.isNotEmpty()
+
     override suspend fun onSignedIn() {
         // Not awaited: signing in mustn't wait on two more services.
         scope.launch { register() }
@@ -154,8 +173,9 @@ class PushRegistrar(
         withContext(Dispatchers.Default) {
             withTimeoutOrNull(signOutBudget) {
                 mutex.withLock {
-                    registration?.let { unregister(it) }
+                    val old = registration
                     registration = null
+                    old?.let { unregister(it) }
                 }
             }
         }
@@ -190,8 +210,13 @@ class PushRegistrar(
             state.value = PushStatus.RateLimited(relayNotBefore)
             return
         }
+        // Every registration first retries what the relay hasn't revoked (C24).
+        flushPendingUnregisters()
+        if (isBackingOff()) {
+            state.value = PushStatus.RateLimited(relayNotBefore)
+            return
+        }
         try {
-            flushPendingUnregisters()
             registerWithRelay(knownToken)
         } catch (error: RelayException) {
             if (!error.isRateLimited) throw error
@@ -304,35 +329,20 @@ class PushRegistrar(
         state.value = PushStatus.Registered(relay.serverId, relayHost, relayToken.takeLast(8))
     }
 
-    /** Best effort, both halves: the server's binding and the relay's registration. */
+    /**
+     * Retires [old] on both sides. The server's binding goes at once, and so
+     * does the key unless [forgetKeys] is false; the relay token is kept as
+     * pending until the relay confirms it is revoked (protocol C24).
+     */
     private suspend fun unregister(
         old: Registration,
         forgetKeys: Boolean = true,
     ) {
-        if (old.serverUrl == backend.configuration.value.baseUrl) runCatching { backend.forgetRelayPushToken(old.relayToken) }
-        val relayUrl = RelayClient.normalize(old.relayUrl)
-        if (isBackingOff()) {
-            pendingUnregisters = pendingUnregisters + PendingUnregister(relayUrl, old.relayToken)
-        } else {
-            val client = relayClient(relayUrl)
-            try {
-                client.unregisterDevice(old.relayToken)
-            } catch (error: RelayException) {
-                if (error.isRateLimited) {
-                    // Try again once the relay allows it (protocol C21).
-                    pendingUnregisters = pendingUnregisters + PendingUnregister(relayUrl, old.relayToken)
-                    backOff(error)
-                }
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: Exception) {
-                // Best effort, as before: an unreachable relay revokes the
-                // token itself once the provider reports it gone.
-            } finally {
-                client.close()
-            }
-        }
+        // Stored first, so a sign-out that runs out of time still leaves it to retry.
+        addPendingUnregister(PendingUnregister(RelayClient.normalize(old.relayUrl), old.relayToken))
         if (forgetKeys) payloadKeys.forget(old.serverId)
+        if (old.serverUrl == backend.configuration.value.baseUrl) runCatching { backend.forgetRelayPushToken(old.relayToken) }
+        flushPendingUnregisters()
     }
 
     private fun isBackingOff(): Boolean = now() < relayNotBefore
@@ -357,31 +367,60 @@ class PushRegistrar(
         }
     }
 
-    /** Revokes registrations an earlier `429` left behind. */
+    private fun addPendingUnregister(item: PendingUnregister) {
+        pendingUnregisters = pendingUnregisters.filter { it.relayToken != item.relayToken } + item
+    }
+
+    /**
+     * Asks the relay to revoke every pending token, and forgets each one only
+     * when the relay answers 2xx. A `429` stops here until its wait is over
+     * (C21); anything else, an unreachable relay included, is tried again in
+     * a minute. Launch and every registration try again too.
+     */
     private suspend fun flushPendingUnregisters() {
-        val pending = pendingUnregisters
-        if (pending.isEmpty()) return
-        val remaining = pending.toMutableList()
-        try {
-            for (item in pending) {
-                val client = relayClient(item.relayUrl)
-                try {
-                    client.unregisterDevice(item.relayToken)
-                    remaining.remove(item)
-                } catch (error: RelayException) {
-                    if (error.isRateLimited) throw error
-                    remaining.remove(item)
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (_: Exception) {
-                    // Unreachable: keep it for the next attempt.
-                } finally {
-                    client.close()
+        var failed = false
+        for (item in pendingUnregisters) {
+            if (isBackingOff()) return
+            val client = relayClient(item.relayUrl)
+            try {
+                client.unregisterDevice(item.relayToken)
+                pendingUnregisters = pendingUnregisters.filter { it.relayToken != item.relayToken }
+            } catch (error: RelayException) {
+                // A 429 schedules a whole registration, which retries these first.
+                if (error.isRateLimited) {
+                    backOff(error)
+                    return
                 }
+                Log.w(TAG, "Push relay didn't revoke a registration: ${error.message}")
+                failed = true
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.w(TAG, "Push relay didn't revoke a registration: ${error.message}")
+                failed = true
+            } finally {
+                client.close()
             }
-        } finally {
-            pendingUnregisters = remaining
         }
+        if (failed) retryPendingLater()
+    }
+
+    /** One retry at a time, a minute from now. */
+    private fun retryPendingLater() {
+        val delayMillis = RelayClient.DEFAULT_RETRY_AFTER_SECONDS * 1000
+        val schedule = schedulePendingRetry
+        if (schedule != null) {
+            schedule(delayMillis)
+            return
+        }
+        if (pendingRetryJob?.isActive == true) return
+        pendingRetryJob =
+            scope.launch {
+                delay(delayMillis)
+                // Cleared first, so a failure in this run can schedule the next.
+                pendingRetryJob = null
+                retryPendingUnregisters()
+            }
     }
 
     private companion object {

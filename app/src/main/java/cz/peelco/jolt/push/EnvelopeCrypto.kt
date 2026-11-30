@@ -110,8 +110,10 @@ object EnvelopeCrypto {
         ) : Decoded
 
         /**
-         * A poke or test with no envelope. Over a relay registration every
-         * push is encrypted, so this is dropped without a word (protocol C9).
+         * A poke or test with no envelope. Android only ever registers
+         * through the relay, so every push is encrypted and this is dropped
+         * without a word (protocol C9). That holds while a revoked relay
+         * token is still pending at the relay, too (C24).
          */
         data class Dropped(
             val kind: String,

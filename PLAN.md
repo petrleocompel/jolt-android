@@ -103,7 +103,7 @@ in the notes. **OPEN** means not at parity yet.
 | Relay host allow-list | relay branch | `BuildConfig.RELAY_ALLOWED_HOSTS` | Done. Empty by default. The relay URL is normalised to one trailing slash and may carry a path prefix (C1). |
 | Device registration (`/v1/devices`, `/v1/devices/unregister`) | relay branch (App Attest) | `push/RelayClient.kt` | Adapted. No attestation and no challenge on Android, so installs from GitHub or other stores register like Play installs (C22); iOS keeps App Attest. Unregistering is `POST /v1/devices/unregister` (C5). |
 | `payloadKey` per (device, server), keystore-encrypted | relay branch (keychain) | `push/PayloadKeyStore.kt` | Done. A fresh key per relay token; the previous one opens pushes for 24 hours (C8). |
-| Server registration (`POST/DELETE devices/push-token`, relay shape) | `HTTPSocialBackend.registerPushToken` | `push/PushRegistrar.kt` | Done. A replaced registration is removed on the server and the relay (C7); `410 relay_token_revoked` triggers a fresh relay registration (C6). |
+| Server registration (`POST/DELETE devices/push-token`, relay shape) | `HTTPSocialBackend.registerPushToken` | `push/PushRegistrar.kt` | Done. A replaced registration is removed on the server and the relay (C7); `410 relay_token_revoked` triggers a fresh relay registration (C6). A given-up relay token stays pending until the relay confirms its revocation with a 2xx (C24). |
 | Envelope v1 decrypt (AES-256-GCM, AAD, type/serverId checks) | relay branch (NSE) | `push/EnvelopeCrypto.kt` | Done, tested against `envelope-v1.json` and `server-id.json`. |
 | Data message → notification + fire + ack | `AppNotificationDelegate`, `JoltAppDelegate` | `push/JoltMessagingService.kt`, `push/IncomingPushHandler.kt` | Adapted. Android draws its own notification and fires from the data message; no alert/silent pair. Acked with `path: background` (C20); a push without `enc` is dropped (C9). |
 | Fallback text when decryption fails | APNs `loc-key` | `R.string.push_fallback_*` | Done: a localised generic notification, nothing fires (C10). |
@@ -207,6 +207,10 @@ Async streams (`AsyncStream` + `StreamHub` on iOS) become `StateFlow` and
    7. If the relay answers `429`, wait at least its `Retry-After`, keep the
       current registration, and revoke any registration the relay refused to
       drop once the wait is over (C21).
+   8. A registration given up (replaced, the server leaving the relay, sign-out)
+      keeps its relay token as pending until `POST /v1/devices/unregister`
+      answers 2xx: retried after a `429`'s wait, a minute after any other
+      failure, at launch and with every registration (C24).
 4. `transport: apns` or `none`: nothing is registered, and Settings →
    Notifications says the server does not support push for Android.
 5. A data message `{type, srv, enc}` arrives in `JoltMessagingService`. The
@@ -216,7 +220,8 @@ Async streams (`AsyncStream` + `StreamHub` on iOS) become `StateFlow` and
    `path: background`. A failed decryption shows the fallback text and
    nothing fires; a push with no envelope at all is dropped.
 6. Sign-out deletes the registration on the server (`DELETE devices/push-token`)
-   and the relay (`POST /v1/devices/unregister`), and forgets the keys.
+   and forgets the keys at once, and revokes the relay token through the
+   pending list of step 3.8 (C24).
 
 ## 3. Milestones
 

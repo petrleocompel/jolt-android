@@ -131,6 +131,7 @@ class AppContainer(
     fun start() {
         deviceRepository.start()
         social.start()
+        pushRegistrar.start()
         pokeTrigger.start()
     }
 
